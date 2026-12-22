@@ -37,7 +37,6 @@ import (
 	"github.com/dapr/dapr/pkg/security/fake"
 	"github.com/dapr/kit/logger"
 	"github.com/dapr/kit/ptr"
-	"github.com/phayes/freeport"
 )
 
 const (
@@ -173,9 +172,12 @@ func WithBindings(reg *bindings.Registry) Option {
 }
 
 func NewRuntime(ctx context.Context, appID string, opts ...Option) (*runtime.DaprRuntime, *runtime.Config, error) {
-	var err error
 	metricsOpts := metrics.DefaultFlagOptions().ToOptions(healthz.New())
-	metricsOpts.Port = "0"
+	metricsPort, internalGRPCPort, err := reservedPorts()
+	if err != nil {
+		return nil, nil, err
+	}
+	metricsOpts.Port = strconv.Itoa(metricsPort)
 	metricsOpts.Log = log
 
 	runtimeConfig := &runtime.Config{
@@ -219,11 +221,7 @@ func NewRuntime(ctx context.Context, appID string, opts ...Option) (*runtime.Dap
 	}
 
 	if runtimeConfig.DaprInternalGRPCPort == "0" {
-		port, err := freeport.GetFreePort()
-		if err != nil {
-			return nil, nil, err
-		}
-		runtimeConfig.DaprInternalGRPCPort = strconv.Itoa(port)
+		runtimeConfig.DaprInternalGRPCPort = strconv.Itoa(internalGRPCPort)
 	}
 
 	variables := map[string]string{

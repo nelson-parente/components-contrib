@@ -14,11 +14,17 @@ limitations under the License.
 package sidecar
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"net"
 	"sync/atomic"
 	"time"
 
 	"github.com/cenkalti/backoff"
+	"google.golang.org/grpc"
+	grpcbackoff "google.golang.org/grpc/backoff"
+
 	"github.com/dapr/dapr/pkg/runtime"
 	"github.com/dapr/dapr/pkg/runtime/registry"
 	"github.com/dapr/kit/logger"
@@ -30,6 +36,10 @@ import (
 	// Go SDK
 	dapr "github.com/dapr/go-sdk/client"
 )
+
+// connectTimeout is the time that a sidecar has to open its gRPC API port. The
+// port opens after all the components are initialized.
+const connectTimeout = time.Minute
 
 type (
 	Client struct {
@@ -111,19 +121,29 @@ func (s Sidecar) Start(ctx flow.Context) error {
 	s.gracefulShutdownDuration = time.Duration(rtConf.DaprGracefulShutdownSeconds) * time.Second
 
 	client.rt = rt
-	client.errCh = make(chan error)
+	client.errCh = make(chan error, 1)
 
+	// stopped is closed when the runtime returns. Read runErr only after that.
+	stopped := make(chan struct{})
+	var runErr error
 	go func() {
-		client.errCh <- rt.Run(ctx)
+		runErr = rt.Run(ctx)
+		client.errCh <- runErr
+		close(stopped)
 	}()
 
 	ctx.Cleanup(func() {
 		s.Stop(ctx)
 	})
 
-	daprClient, err := dapr.NewClientWithPort(fmt.Sprintf("%s", rtConf.DaprAPIGRPCPort))
+	daprClient, err := connect(ctx, rtConf.DaprAPIGRPCPort, stopped)
 	if err != nil {
-		return err
+		select {
+		case <-stopped:
+			return stoppedError(runErr)
+		default:
+			return err
+		}
 	}
 
 	client.Client = daprClient
@@ -139,6 +159,11 @@ func (s Sidecar) Start(ctx flow.Context) error {
 	bo = backoff.WithMaxRetries(bo, 200) // 20 seconds
 	bo = backoff.WithContext(bo, ctx)
 	retryErr := backoff.Retry(func() error {
+		select {
+		case <-stopped:
+			return backoff.Permanent(stoppedError(runErr))
+		default:
+		}
 		if !rtConf.Healthz.IsReady() {
 			return fmt.Errorf("sidecar is not ready")
 		}
@@ -150,6 +175,50 @@ func (s Sidecar) Start(ctx flow.Context) error {
 	}
 
 	return nil
+}
+
+func stoppedError(err error) error {
+	if err == nil {
+		return errors.New("sidecar stopped before it was ready")
+	}
+	return fmt.Errorf("sidecar stopped before it was ready: %w", err)
+}
+
+// connect returns a client when the gRPC API port of the sidecar is open. It
+// stops early when the stopped channel is closed.
+func connect(ctx context.Context, port string, stopped <-chan struct{}) (dapr.Client, error) {
+	ctx, cancel := context.WithTimeout(ctx, connectTimeout)
+	defer cancel()
+	go func() {
+		select {
+		case <-stopped:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+
+	// By default, gRPC waits 1 second after the first failed attempt, and then
+	// longer each time. The Go SDK stops after 5 seconds in total. A port that
+	// opens after 3 seconds can then be too late.
+	params := grpc.WithConnectParams(grpc.ConnectParams{
+		Backoff: grpcbackoff.Config{
+			BaseDelay:  100 * time.Millisecond,
+			Multiplier: 1.5,
+			Jitter:     0.2,
+			MaxDelay:   500 * time.Millisecond,
+		},
+		MinConnectTimeout: 5 * time.Second,
+	})
+
+	for {
+		client, err := dapr.NewClientWithAddressContext(ctx, net.JoinHostPort("127.0.0.1", port), params)
+		if err == nil {
+			return client, nil
+		}
+		if ctx.Err() != nil || !errors.Is(err, context.DeadlineExceeded) {
+			return nil, err
+		}
+	}
 }
 
 func Stop(appID string) flow.Runnable {
