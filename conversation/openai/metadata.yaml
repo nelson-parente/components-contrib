@@ -76,9 +76,12 @@ metadata:
     required: false
     description: |
       The OpenAI LLM to use. Configurable via OPENAI_MODEL environment variable.
+      With gpt-6-luna on the Chat Completions API, the component does not send
+      temperature, and turns reasoning off for requests with tools. To use
+      reasoning together with tools, set useResponsesAPI.
     type: string
-    default: 'gpt-5-nano'
-    example: 'gpt-5-nano'
+    default: 'gpt-6-luna'
+    example: 'gpt-6-luna'
   - name: endpoint
     required: false
     description: |

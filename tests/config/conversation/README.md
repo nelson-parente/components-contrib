@@ -52,7 +52,7 @@ Alternatively, you can set the following environment variables to run the respec
 You can override the default models used by each component by setting these environment variables:
 
 ```bash
-export OPENAI_MODEL="gpt-5-nano"           # Default: gpt-5-nano
+export OPENAI_MODEL="gpt-6-luna"           # Default: gpt-6-luna
 export AZURE_OPENAI_MODEL="gpt-4.1-nano"   # Default: gpt-4.1-nano
 export ANTHROPIC_MODEL="claude-sonnet-4-6"   # Default: claude-sonnet-4-6
 export GOOGLEAI_MODEL="gemini-2.5-flash-lite"   # Default: gemini-2.5-flash-lite
@@ -132,7 +132,7 @@ Requires a local Ollama server running with the `llama3.2:latest` model availabl
 Each component has its own configuration file in this directory:
 
 - `echo/echo.yml` - Echo component configuration
-- `openai/openai.yml` - OpenAI configuration with gpt-5-nano model
+- `openai/openai.yml` - OpenAI configuration with the default model (gpt-6-luna)
 - `anthropic/anthropic.yml` - Anthropic configuration with Claude Sonnet 4.6
 - `googleai/googleai.yml` - Google AI configuration with Gemini 1.5 Flash
 - `mistral/mistral.yml` - Mistral configuration with open-mistral-7b

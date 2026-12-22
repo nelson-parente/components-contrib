@@ -152,6 +152,9 @@ func (o *OpenAI) Init(ctx context.Context, meta conversation.Metadata) error {
 	if sendReasoning {
 		chatClient = conversation.WithReasoningField(chatClient, conversation.ReasoningContentField)
 	}
+	if isGPT6Luna(model) {
+		chatClient = conversation.WithChatRequestEdit(chatClient, editGPT6LunaRequest)
+	}
 	// This client replaces the one set by buildClientOptions.
 	options = append(options, openai.WithHTTPClient(chatClient))
 

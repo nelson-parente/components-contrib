@@ -34,7 +34,7 @@ const (
 // Exported default model constants for consumers of the conversation package.
 // These are used as fallbacks when env vars and metadata are not set.
 const (
-	DefaultOpenAIModel      = "gpt-5-nano"   // Enable GPT-5 (Preview) for all clients
+	DefaultOpenAIModel      = "gpt-6-luna"
 	DefaultAzureOpenAIModel = "gpt-4.1-nano" // Default Azure OpenAI model
 	// Fable 5, Opus 4.7+ and Sonnet 5 reject a 'non-default' temperature, which langchaingo always sends.
 	DefaultAnthropicModel   = "claude-sonnet-4-6"
