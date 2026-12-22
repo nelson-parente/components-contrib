@@ -67,6 +67,13 @@ func kafkaReady(brokers []string, clientID string) error {
 		return err
 	}
 
+	// The brokers create __consumer_offsets only when enough of them are up for
+	// its replication factor. Say so here, because the error of the coordinator
+	// request does not.
+	if registered := len(client.Brokers()); registered < len(brokers) {
+		return fmt.Errorf("only %d of %d brokers are registered in the cluster", registered, len(brokers))
+	}
+
 	// A FindCoordinator request makes the brokers create __consumer_offsets
 	// if it does not exist yet.
 	if _, err = client.Coordinator(clientID); err != nil {

@@ -14,6 +14,9 @@ services:
     image: confluentinc/cp-server:7.3.0
     hostname: kafka1
     container_name: kafka1
+    # The image exits if ZooKeeper is not ready in 40 seconds. Without this
+    # broker, the group coordinator is never available. Start it again.
+    restart: on-failure
     depends_on:
       - zookeeper
     ports:
@@ -33,6 +36,7 @@ services:
     image: confluentinc/cp-server:7.3.0
     hostname: kafka2
     container_name: kafka2
+    restart: on-failure
     depends_on:
       - zookeeper
     ports:
@@ -52,6 +56,7 @@ services:
     image: confluentinc/cp-server:7.3.0
     hostname: kafka3
     container_name: kafka3
+    restart: on-failure
     depends_on:
       - zookeeper
     ports:

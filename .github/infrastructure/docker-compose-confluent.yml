@@ -10,6 +10,8 @@ services:
   broker:
     image: confluentinc/cp-kafka:7.0.1
     container_name: broker
+    # The image exits if ZooKeeper is not ready in 40 seconds. Start it again.
+    restart: on-failure
     ports:
       - "9095:9095"
     depends_on:

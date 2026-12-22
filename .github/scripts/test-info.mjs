@@ -195,6 +195,7 @@ const components = {
     'bindings.kafka-confluent': {
         conformance: true,
         conformanceSetup: 'docker-compose.sh confluent',
+        conformanceLogs: 'docker-compose.sh confluent confluent logs',
         sourcePkg: ['bindings/kafka', 'common/component/kafka'],
     },
     'bindings.kafka-wurstmeister': {
@@ -522,6 +523,7 @@ const components = {
     'pubsub.kafka-confluent': {
         conformance: true,
         conformanceSetup: 'docker-compose.sh confluent',
+        conformanceLogs: 'docker-compose.sh confluent confluent logs',
         sourcePkg: ['pubsub/kafka', 'common/component/kafka'],
     },
     'pubsub.kafka-wurstmeister': {
