@@ -19,7 +19,6 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/fasthttp-contrib/sessions"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -46,8 +45,8 @@ func TestOAuth2CreatesAuthorizationHeaderWhenInSessionState(t *testing.T) {
 	// Create request and recorder
 	r := httptest.NewRequest(http.MethodGet, "http://dapr.io", nil)
 	w := httptest.NewRecorder()
-	session := sessions.Start(w, r)
-	session.Set("someHeader", "Bearer abcd")
+	session := sessions.start(w, r)
+	session.setAuthHeader("someHeader", "Bearer abcd")
 
 	// Copy the session cookie to the request
 	cookie := w.Header().Get("Set-Cookie")

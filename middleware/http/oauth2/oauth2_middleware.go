@@ -16,12 +16,10 @@ package oauth2
 import (
 	"context"
 	"net/http"
-	"net/url"
 	"reflect"
 	"regexp"
 	"strings"
 
-	"github.com/fasthttp-contrib/sessions"
 	"github.com/google/uuid"
 	"golang.org/x/oauth2"
 
@@ -61,10 +59,8 @@ type Middleware struct {
 }
 
 const (
-	stateParam   = "state"
-	savedState   = "auth-state"
-	redirectPath = "redirect-url"
-	codeParam    = "code"
+	stateParam = "state"
+	codeParam  = "code"
 )
 
 // GetHandler retruns the HTTP handler provided by the middleware.
@@ -103,10 +99,10 @@ func (m *Middleware) GetHandler(ctx context.Context, metadata middleware.Metadat
 				}
 			}
 
-			session := sessions.Start(w, r)
+			session := sessions.start(w, r)
 
-			if session.GetString(meta.AuthHeaderName) != "" {
-				r.Header.Add(meta.AuthHeaderName, session.GetString(meta.AuthHeaderName))
+			if authHeader := session.authHeader(meta.AuthHeaderName); authHeader != "" {
+				r.Header.Add(meta.AuthHeaderName, authHeader)
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -122,17 +118,15 @@ func (m *Middleware) GetHandler(ctx context.Context, metadata middleware.Metadat
 				}
 				idStr := id.String()
 
-				session.Set(savedState, idStr)
-				session.Set(redirectPath, r.URL)
+				session.startLogin(idStr, r.URL)
 
 				url := conf.AuthCodeURL(idStr, oauth2.AccessTypeOffline)
 				httputils.RespondWithRedirect(w, http.StatusFound, url)
 			} else {
-				authState := session.GetString(savedState)
-				redirectURL, ok := session.Get(redirectPath).(*url.URL)
-				if !ok {
+				authState, redirectURL := session.login()
+				if redirectURL == nil {
 					httputils.RespondWithError(w, http.StatusInternalServerError)
-					m.logger.Errorf("Value saved in state key '%s' is not a *url.URL", redirectPath)
+					m.logger.Error("The session has no redirect URL, so no login has started")
 					return
 				}
 
@@ -159,7 +153,7 @@ func (m *Middleware) GetHandler(ctx context.Context, metadata middleware.Metadat
 				}
 
 				authHeader := token.Type() + " " + token.AccessToken
-				session.Set(meta.AuthHeaderName, authHeader)
+				session.setAuthHeader(meta.AuthHeaderName, authHeader)
 				httputils.RespondWithRedirect(w, http.StatusFound, redirectURL.String())
 			}
 		})
