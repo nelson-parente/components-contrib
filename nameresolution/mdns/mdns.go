@@ -196,6 +196,7 @@ func NewResolver(logger logger.Logger) nameresolution.Resolver {
 		runCancel: runCancel,
 		logger:    logger,
 	}
+	r.browseFn = r.browse
 
 	return r
 }
@@ -228,7 +229,9 @@ type Resolver struct {
 	runCancel      context.CancelFunc
 	serversRunning sync.WaitGroup
 	refreshRunning atomic.Bool
-	logger         logger.Logger
+	// browseFn is m.browse, except in tests.
+	browseFn func(ctx context.Context, appID string, onEach func(ip string)) error
+	logger   logger.Logger
 }
 
 func (m *Resolver) startRefreshers() {
@@ -531,24 +534,25 @@ func (m *Resolver) ResolveID(parentCtx context.Context, req nameresolution.Resol
 // This must be called in a sync.Once block to avoid concurrency issues.
 func (m *Resolver) browseOne(ctx context.Context, appID string, published chan struct{}) {
 	go func() {
-		var addr string
-
 		browseCtx, cancel := context.WithCancel(ctx)
 		defer cancel()
 
-		// onFirst will be invoked on the first address received.
-		// Due to the asynchronous nature of cancel() there
-		// is no guarantee that this will ONLY be invoked on the
-		// first address. Ensure that multiple invocations of this
-		// function are safe.
+		// onFirst can be invoked more than once, because every instance
+		// of the app answers the browse and cancel() is asynchronous. It
+		// also runs in the goroutine that handles the answers. Pass the
+		// first address through a channel and discard the later ones.
+		firstAddr := make(chan string, 1)
 		onFirst := func(ip string) {
-			addr = ip
+			select {
+			case firstAddr <- ip:
+			default:
+			}
 			cancel() // cancel to stop browsing.
 		}
 
 		m.logger.Debugf("Browsing for first mDNS address for app id %s", appID)
 
-		err := m.browse(browseCtx, appID, onFirst)
+		err := m.browseFn(browseCtx, appID, onFirst)
 		if err != nil {
 			m.pubErrToSubs(appID, err)
 
@@ -567,15 +571,12 @@ func (m *Resolver) browseOne(ctx context.Context, appID string, published chan s
 			m.logger.Debugf("Browsing for first mDNS address for app id %s timed out.", appID)
 		}
 
-		// if onFirst has been invoked then we should have an address.
-		if addr == "" {
+		select {
+		case addr := <-firstAddr:
+			m.pubAddrToSubs(appID, addr)
+		default:
 			m.pubErrToSubs(appID, fmt.Errorf("couldn't find service: %s", appID))
-
-			published <- struct{}{} // signal that all subscribers have been notified.
-			return
 		}
-
-		m.pubAddrToSubs(appID, addr)
 
 		published <- struct{}{} // signal that all subscribers have been notified.
 	}()

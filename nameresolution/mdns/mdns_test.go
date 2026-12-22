@@ -14,6 +14,7 @@ limitations under the License.
 package mdns
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"os"
@@ -255,6 +256,29 @@ func TestResolverNotFound(t *testing.T) {
 	assert.Empty(t, pt)
 }
 
+// Every instance of an app answers the browse. The browse handler can still
+// deliver the later answers after the first one stopped the browse.
+func TestResolveIDKeepsFirstAnswer(t *testing.T) {
+	for range 100 {
+		resolver := NewResolver(logger.NewLogger("test")).(*Resolver)
+		handlerDone := make(chan struct{})
+		resolver.browseFn = func(_ context.Context, _ string, onEach func(ip string)) error {
+			go func() {
+				defer close(handlerDone)
+				onEach("10.0.0.1:1234")
+				onEach("10.0.0.2:1234")
+			}()
+			return nil
+		}
+
+		addr, err := resolver.ResolveID(t.Context(), nr.ResolveRequest{ID: "testAppID"})
+		<-handlerDone
+		require.NoError(t, err)
+		require.Equal(t, "10.0.0.1:1234", addr)
+		require.NoError(t, resolver.Close())
+	}
+}
+
 // TestResolverConcurrency is used to run concurrent tests in
 // series as they rely on a shared mDNS server on the host
 // machine.
@@ -319,6 +343,8 @@ func ResolverConcurrencySubsriberClear(t *testing.T) {
 
 	// Wait long enough for the background clear to occur.
 	time.Sleep(3 * time.Second)
+	resolver.subMu.RLock()
+	defer resolver.subMu.RUnlock()
 	require.Empty(t, resolver.subs)
 }
 
