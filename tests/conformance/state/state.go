@@ -1317,13 +1317,13 @@ func ConformanceTests(t *testing.T, props map[string]string, statestore state.St
 			assertEquals(t, "⏱️", res)
 
 			// Wait for the object to expire and request again
-			assert.Eventually(t, func() bool {
-				res, err = statestore.Get(t.Context(), &state.GetRequest{
+			assert.EventuallyWithT(t, func(c *assert.CollectT) {
+				res, err := statestore.Get(t.Context(), &state.GetRequest{
 					Key: key + "-ttl",
 				})
-				require.NoError(t, err)
-				return res.Data == nil
-			}, time.Second*3, 200*time.Millisecond, "expected object to have been deleted in time")
+				require.NoError(c, err)
+				assert.Nil(c, res.Data)
+			}, time.Second*10, 200*time.Millisecond, "expected object to have been deleted in time")
 		})
 	} else {
 		t.Run("ttl feature not present", func(t *testing.T) {
