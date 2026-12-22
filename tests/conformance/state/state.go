@@ -408,6 +408,10 @@ func ConformanceTests(t *testing.T, props map[string]string, statestore state.St
 		t.Fatal("Init failed, stopping further tests")
 	}
 
+	if config.ComponentName == "cloudflare.workerskv" {
+		waitForCloudflareWorker(t, statestore)
+	}
+
 	t.Run("ping", func(t *testing.T) {
 		err := state.Ping(t.Context(), statestore)
 		// TODO: Ideally, all stable components should implenment ping function,
@@ -2006,6 +2010,25 @@ func ConformanceTests(t *testing.T, props map[string]string, statestore state.St
 			require.False(t, state.FeatureKeysLike.IsPresent(features))
 		})
 	}
+}
+
+// waitForCloudflareWorker waits until the worker that Init deployed answers every request.
+// While a new worker propagates, some requests still get a 404 from the Cloudflare edge,
+// even after the first successful one. Delete is the probe because Get maps a 404 to a missing key.
+func waitForCloudflareWorker(t *testing.T, statestore state.Store) {
+	t.Helper()
+	const wantInARow = 20
+
+	inARow := 0
+	require.Eventually(t, func() bool {
+		err := statestore.Delete(t.Context(), &state.DeleteRequest{Key: "probe-" + uuid.NewString()})
+		if err != nil {
+			inARow = 0
+			return false
+		}
+		inARow++
+		return inARow >= wantInARow
+	}, 2*time.Minute, 500*time.Millisecond, "worker did not answer %d requests in a row", wantInARow)
 }
 
 func assertEquals(t *testing.T, value any, res *state.GetResponse) {
