@@ -158,11 +158,6 @@ type Subscriber struct {
 	ErrChan  chan error
 }
 
-func (s *Subscriber) Close() {
-	close(s.AddrChan)
-	close(s.ErrChan)
-}
-
 func NewSubscriber() Subscriber {
 	return Subscriber{
 		AddrChan: make(chan string, 1),
@@ -593,8 +588,9 @@ func (m *Resolver) pubErrToSubs(reqID string, err error) {
 	}
 	for _, subscriber := range pool.Subscribers {
 		// ErrChan is a buffered channel so this is non blocking unless full.
+		// Do not close the channels: a closed channel is always ready, so
+		// ResolveID could read it instead of the published value.
 		subscriber.ErrChan <- err
-		subscriber.Close()
 	}
 }
 
@@ -609,8 +605,9 @@ func (m *Resolver) pubAddrToSubs(reqID string, addr string) {
 	}
 	for _, subscriber := range pool.Subscribers {
 		// AddrChan is a buffered channel so this is non blocking unless full.
+		// Do not close the channels: a closed channel is always ready, so
+		// ResolveID could read it instead of the published value.
 		subscriber.AddrChan <- addr
-		subscriber.Close()
 	}
 }
 

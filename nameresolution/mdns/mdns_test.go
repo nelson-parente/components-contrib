@@ -15,6 +15,7 @@ package mdns
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"os"
@@ -277,6 +278,45 @@ func TestResolveIDKeepsFirstAnswer(t *testing.T) {
 		require.Equal(t, "10.0.0.1:1234", addr)
 		require.NoError(t, resolver.Close())
 	}
+}
+
+// ResolveID waits on both channels of its subscriber. When the browse finishes
+// before ResolveID waits, only the channel with the result can be ready. If the
+// other one is ready too, ResolveID can return an empty address and no error.
+func TestPublishMakesOneChannelReady(t *testing.T) {
+	const appID = "testAppID"
+
+	t.Run("address", func(t *testing.T) {
+		resolver := NewResolver(logger.NewLogger("test")).(*Resolver)
+		defer resolver.Close()
+		sub := NewSubscriber()
+		resolver.subs[appID] = NewSubscriberPool(sub)
+
+		resolver.pubAddrToSubs(appID, "10.0.0.1:1234")
+
+		select {
+		case err := <-sub.ErrChan:
+			require.Failf(t, "the error channel is ready", "received: %v", err)
+		default:
+		}
+		require.Equal(t, "10.0.0.1:1234", <-sub.AddrChan)
+	})
+
+	t.Run("error", func(t *testing.T) {
+		resolver := NewResolver(logger.NewLogger("test")).(*Resolver)
+		defer resolver.Close()
+		sub := NewSubscriber()
+		resolver.subs[appID] = NewSubscriberPool(sub)
+
+		resolver.pubErrToSubs(appID, errors.New("browse failed"))
+
+		select {
+		case addr := <-sub.AddrChan:
+			require.Failf(t, "the address channel is ready", "received: %q", addr)
+		default:
+		}
+		require.EqualError(t, <-sub.ErrChan, "browse failed")
+	})
 }
 
 // TestResolverConcurrency is used to run concurrent tests in
