@@ -22,6 +22,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -99,7 +100,9 @@ func Test_EndToEnd(t *testing.T) {
 			guest: guestWasm[guestWasmOutput],
 			test: func(t *testing.T, handler http.Handler, log *bytes.Buffer) {
 				// Service more requests than one to ensure pooling works properly.
-				for range 3 {
+				// With the race detector, sync.Pool drops some modules at random,
+				// so continue until a request reuses a module.
+				for i := 0; i < 3 || (i < 100 && !strings.Contains(log.String(), "request[1] ConsoleLog")); i++ {
 					r := httptest.NewRequest(http.MethodGet, "/", nil)
 					w := httptest.NewRecorder()
 					handler.ServeHTTP(w, r)

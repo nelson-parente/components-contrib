@@ -33,6 +33,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -323,13 +324,18 @@ func (tc TestCase) ToInvokeRequest() bindings.InvokeRequest {
 }
 
 type HTTPHandler struct {
+	// mu guards the fields. A request that the client gave up on can still
+	// run when the next one arrives.
+	mu      sync.Mutex
 	Path    string
 	Headers map[string]string
 }
 
 func (h *HTTPHandler) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+	h.mu.Lock()
 	h.Path = req.URL.Path
-	if strings.TrimPrefix(h.Path, "/") == "large" {
+	h.mu.Unlock()
+	if strings.TrimPrefix(req.URL.Path, "/") == "large" {
 		// Write 5KB
 		for range 1 << 10 {
 			fmt.Fprint(w, "12345")
@@ -337,10 +343,13 @@ func (h *HTTPHandler) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 
-	h.Headers = make(map[string]string)
+	headers := make(map[string]string, len(req.Header))
 	for headerKey, headerValue := range req.Header {
-		h.Headers[headerKey] = headerValue[0]
+		headers[headerKey] = headerValue[0]
 	}
+	h.mu.Lock()
+	h.Headers = headers
+	h.mu.Unlock()
 
 	input := req.Method
 	if req.Body != nil {
