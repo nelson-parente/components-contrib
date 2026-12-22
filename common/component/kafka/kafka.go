@@ -88,12 +88,18 @@ type Kafka struct {
 	committedOffsetFetcher func(producer sarama.SyncProducer, group, topic string, partition int32) (int64, error)
 
 	subscribeTopics TopicHandlerConfig
-	subscribeLock   sync.Mutex
-	consumerCancel  context.CancelFunc
-	consumerWG      sync.WaitGroup
-	closeCh         chan struct{}
-	closed          atomic.Bool
-	wg              sync.WaitGroup
+	// subscribeTopicsLock guards the subscribeTopics map. The consumer
+	// goroutines read the map, and they cannot take subscribeLock:
+	// reloadConsumerGroup holds it while it waits for them to stop. Only a
+	// holder of subscribeLock writes the map, so that holder can read it
+	// without this lock.
+	subscribeTopicsLock sync.RWMutex
+	subscribeLock       sync.Mutex
+	consumerCancel      context.CancelFunc
+	consumerWG          sync.WaitGroup
+	closeCh             chan struct{}
+	closed              atomic.Bool
+	wg                  sync.WaitGroup
 
 	// schema registry settings
 	srClient                   srclient.ISchemaRegistryClient

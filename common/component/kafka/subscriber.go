@@ -26,9 +26,11 @@ import (
 func (k *Kafka) Subscribe(ctx context.Context, handlerConfig SubscriptionHandlerConfig, topics ...string) {
 	k.subscribeLock.Lock()
 	defer k.subscribeLock.Unlock()
+	k.subscribeTopicsLock.Lock()
 	for _, topic := range topics {
 		k.subscribeTopics[topic] = handlerConfig
 	}
+	k.subscribeTopicsLock.Unlock()
 
 	k.logger.Debugf("Subscribing to topic: %v", topics)
 
@@ -64,9 +66,11 @@ func (k *Kafka) Subscribe(ctx context.Context, handlerConfig SubscriptionHandler
 
 		k.logger.Debugf("Unsubscribing to topic: %v", topics)
 
+		k.subscribeTopicsLock.Lock()
 		for _, topic := range topics {
 			delete(k.subscribeTopics, topic)
 		}
+		k.subscribeTopicsLock.Unlock()
 
 		k.reloadConsumerGroup()
 

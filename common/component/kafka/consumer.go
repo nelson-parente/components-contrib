@@ -747,9 +747,16 @@ func (consumer *consumer) Setup(sarama.ConsumerGroupSession) error {
 	return nil
 }
 
+func (k *Kafka) topicHandlerConfig(topic string) (SubscriptionHandlerConfig, bool) {
+	k.subscribeTopicsLock.RLock()
+	defer k.subscribeTopicsLock.RUnlock()
+	handlerConfig, ok := k.subscribeTopics[topic]
+	return handlerConfig, ok
+}
+
 // checkBulkSubscribe checks if a bulk handler and config are correctly registered for provided topic
 func (k *Kafka) checkBulkSubscribe(topic string) bool {
-	if bulkHandlerConfig, ok := k.subscribeTopics[topic]; ok &&
+	if bulkHandlerConfig, ok := k.topicHandlerConfig(topic); ok &&
 		bulkHandlerConfig.IsBulkSubscribe &&
 		bulkHandlerConfig.BulkHandler != nil && (bulkHandlerConfig.SubscribeConfig.MaxMessagesCount > 0) &&
 		bulkHandlerConfig.SubscribeConfig.MaxAwaitDurationMs > 0 {
@@ -760,7 +767,7 @@ func (k *Kafka) checkBulkSubscribe(topic string) bool {
 
 // GetTopicBulkHandler returns the handlerConfig for a topic
 func (k *Kafka) GetTopicHandlerConfig(topic string) (SubscriptionHandlerConfig, error) {
-	handlerConfig, ok := k.subscribeTopics[topic]
+	handlerConfig, ok := k.topicHandlerConfig(topic)
 	if ok && ((handlerConfig.IsBulkSubscribe && handlerConfig.BulkHandler != nil) ||
 		(!handlerConfig.IsBulkSubscribe && handlerConfig.Handler != nil)) {
 		return handlerConfig, nil
