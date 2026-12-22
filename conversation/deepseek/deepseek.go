@@ -17,6 +17,7 @@ package deepseek
 
 import (
 	"context"
+	"encoding/json"
 	"reflect"
 
 	"github.com/dapr/components-contrib/conversation"
@@ -36,9 +37,17 @@ type Deepseek struct {
 }
 
 const (
-	defaultModel    = "deepseek-chat"
+	defaultModel    = "deepseek-flash"
 	defaultEndpoint = "https://api.deepseek.com"
 )
+
+// disableThinking turns off the thinking mode that DeepSeek's models use unless
+// told otherwise. In that mode DeepSeek rejects a tool_choice that forces a
+// call, and tool conversations without the reasoning_content of earlier turns,
+// which this component does not send back.
+func disableThinking(body map[string]json.RawMessage) {
+	body["thinking"] = json.RawMessage(`{"type":"disabled"}`)
+}
 
 func NewDeepseek(logger logger.Logger) conversation.Conversation {
 	o := &Deepseek{
@@ -70,6 +79,11 @@ func (d *Deepseek) Init(ctx context.Context, meta conversation.Metadata) error {
 	}
 
 	options := conversation.BuildOpenAIClientOptions(model, md.Key, md.Endpoint, headers)
+	if md.Model == "" {
+		// The default model answers without thinking, as deepseek-chat did.
+		client := conversation.WithHeaders(conversation.BuildHTTPClient(), headers)
+		options = append(options, openai.WithHTTPClient(conversation.WithChatRequestEdit(client, disableThinking)))
+	}
 	llm, err := openai.New(options...)
 	if err != nil {
 		return err

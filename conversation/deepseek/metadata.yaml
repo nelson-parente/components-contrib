@@ -24,10 +24,12 @@ metadata:
   - name: model
     required: false
     description: |
-      The Deepseek LLM to use.
+      The Deepseek LLM to use. When no model is set, the component uses
+      deepseek-flash with thinking mode disabled. A model set here uses the
+      thinking mode that DeepSeek applies by default.
     type: string
-    example: 'deepseek-reasoner'
-    default: 'deepseek-chat'
+    example: 'deepseek-flash'
+    default: 'deepseek-flash'
   - name: endpoint
     required: false
     description: |
