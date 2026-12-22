@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"strconv"
 	"strings"
@@ -246,6 +247,10 @@ func TestPostgreSQL(t *testing.T) {
 					buf := &bytes.Buffer{}
 					l := logger.NewLogger("multi-init-" + strconv.Itoa(i))
 					l.SetOutput(io.MultiWriter(buf, os.Stdout))
+
+					// Each component needs its own metadata, because Init can write to the map
+					md := md
+					md.Properties = maps.Clone(md.Properties)
 
 					// Init and perform the migrations
 					storeObj := postgresql.NewPostgreSQLStateStore(l).(*state_postgres.PostgreSQLQuery)

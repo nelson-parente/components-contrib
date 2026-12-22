@@ -184,10 +184,6 @@ func TestPostgreSQL(t *testing.T) {
 
 		t.Run("initialize components concurrently", func(t *testing.T) {
 			// Initializes 3 components concurrently using the same table names, and ensure that they perform migrations without conflicts and race conditions
-			md := getMd()
-			md.Properties[keyTablePrefix] = "my_"
-			md.Properties[keyMetadataTableName] = "my_metadata"
-
 			errs := make(chan error, 3)
 			hasLogs := atomic.Int32{}
 			for i := 0; i < 3; i++ {
@@ -195,6 +191,11 @@ func TestPostgreSQL(t *testing.T) {
 					buf := &bytes.Buffer{}
 					l := logger.NewLogger("multi-init-" + strconv.Itoa(i))
 					l.SetOutput(io.MultiWriter(buf, os.Stdout))
+
+					// Each component needs its own metadata, because Init can write to the map
+					md := getMd()
+					md.Properties[keyTablePrefix] = "my_"
+					md.Properties[keyMetadataTableName] = "my_metadata"
 
 					// Init and perform the migrations
 					storeObj := postgresql.NewPostgreSQLStateStore(l).(*postgresql.PostgreSQL)
