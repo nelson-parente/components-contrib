@@ -293,7 +293,7 @@ func (k *Kafka) Init(ctx context.Context, metadata map[string]string) error {
 		k.txnSessions = make(map[string]*txnSession)
 		k.logger.Infof("Kafka consumer transactions enabled: deliveries are processed in transactions with read_committed isolation (transactional.id prefix '%s-%s'), and publishes carrying the delivery's transaction token join them", k.txnIDPrefix, k.consumerGroup)
 	}
-	sarama.Logger = SaramaLogBridge{daprLogger: k.logger}
+	saramaLogger.set(k.logger)
 
 	// Default retry configuration is used if no
 	// backOff properties are set.
