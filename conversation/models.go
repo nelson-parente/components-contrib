@@ -39,7 +39,7 @@ const (
 	// Fable 5, Opus 4.7+ and Sonnet 5 reject a 'non-default' temperature, which langchaingo always sends.
 	DefaultAnthropicModel   = "claude-sonnet-4-6"
 	DefaultGoogleAIModel    = "gemini-2.5-flash-lite"
-	DefaultMistralModel     = "open-mistral-7b"
+	DefaultMistralModel     = "ministral-8b-latest"
 	DefaultHuggingFaceModel = "deepseek-ai/DeepSeek-R1-Distill-Qwen-32B"
 	DefaultOllamaModel      = "llama3.2:latest"
 )

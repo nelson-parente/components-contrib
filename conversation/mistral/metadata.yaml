@@ -26,8 +26,8 @@ metadata:
     description: |
       The Mistral LLM to use. Configurable via MISTRAL_MODEL environment variable.
     type: string
-    example: 'open-mistral-7b'
-    default: 'open-mistral-7b'
+    example: 'ministral-8b-latest'
+    default: 'ministral-8b-latest'
   - name: cacheTTL
     required: false
     description: |

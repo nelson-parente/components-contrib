@@ -56,7 +56,7 @@ export OPENAI_MODEL="gpt-6-luna"           # Default: gpt-6-luna
 export AZURE_OPENAI_MODEL="gpt-4.1-nano"   # Default: gpt-4.1-nano
 export ANTHROPIC_MODEL="claude-sonnet-4-6"   # Default: claude-sonnet-4-6
 export GOOGLEAI_MODEL="gemini-2.5-flash-lite"   # Default: gemini-2.5-flash-lite
-export MISTRAL_MODEL="open-mistral-7b"     # Default: open-mistral-7b
+export MISTRAL_MODEL="ministral-8b-latest" # Default: ministral-8b-latest
 export HUGGINGFACE_MODEL="deepseek-ai/DeepSeek-R1-Distill-Qwen-32B"  # Default: deepseek-ai/DeepSeek-R1-Distill-Qwen-32B
 export OLLAMA_MODEL="llama3.2:latest"      # Default: llama3.2:latest
 ```
@@ -135,7 +135,7 @@ Each component has its own configuration file in this directory:
 - `openai/openai.yml` - OpenAI configuration with the default model (gpt-6-luna)
 - `anthropic/anthropic.yml` - Anthropic configuration with Claude Sonnet 4.6
 - `googleai/googleai.yml` - Google AI configuration with Gemini 1.5 Flash
-- `mistral/mistral.yml` - Mistral configuration with open-mistral-7b
+- `mistral/mistral.yml` - Mistral configuration with mistral-large-latest
 - `huggingface/huggingface.yml` - HuggingFace configuration (uses OpenAI compatibility layer)
 - `ollama/ollama.yml` - Ollama configuration with llama3.2:latest
 - `bedrock/bedrock.yml` - AWS Bedrock configuration with Claude 3 Haiku
