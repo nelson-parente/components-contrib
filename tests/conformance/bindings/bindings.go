@@ -198,9 +198,14 @@ func ConformanceTests(t *testing.T, props map[string]string, inputBinding bindin
 		t.Run("read", func(t *testing.T) {
 			testLogger.Info("Read test running ...")
 			err := inputBinding.Read(readCtx, func(ctx context.Context, r *bindings.ReadResponse) ([]byte, error) {
-				t.Logf("Read message: %s", string(r.Data))
+				// The component can call this handler after the complete test ends, and then t.Logf panics. So do not use t here.
+				testLogger.Infof("Read message: %s", string(r.Data))
 				v := inputBindingCall.Add(1)
-				readChan <- int(v)
+				// Do not block: the test reads the channel only once.
+				select {
+				case readChan <- int(v):
+				default:
+				}
 
 				return nil, nil
 			})
