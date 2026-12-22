@@ -746,3 +746,66 @@ func Test_mqttPubSub_Publish_terminalErrors(t *testing.T) {
 		assert.Equal(t, codes.FailedPrecondition, st.Code())
 	})
 }
+
+// The router of the MQTT client looks up the handler of every message in its
+// own goroutine. A subscription to another topic can stop at that time. Go
+// stops the process when it detects a map read during a map write.
+func Test_mqttPubSub_StopSubscriptionDuringHandlerLookup(t *testing.T) {
+	const topic = "busy"
+
+	msgCh := make(chan mqttMessage)
+	defer close(msgCh)
+	m := NewMQTTPubSub(logger.NewLogger("test")).(*mqttPubSub)
+	m.conn = newMockedMQTTClient(msgCh)
+	m.metadata = &mqttMetadata{}
+
+	handler := func(context.Context, *pubsub.NewMessage) error { return nil }
+	require.NoError(t, m.Subscribe(t.Context(), pubsub.SubscribeRequest{Topic: topic}, handler))
+
+	stop, stopped := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(stopped)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+				assert.NotNil(t, m.handlerForTopic(topic))
+			}
+		}
+	}()
+
+	for i := range 50 {
+		ctx, cancel := context.WithCancel(t.Context())
+		other := fmt.Sprintf("other-%d", i)
+		require.NoError(t, m.Subscribe(ctx, pubsub.SubscribeRequest{Topic: other}, handler))
+		cancel()
+		assert.Eventually(t, func() bool {
+			return m.handlerForTopic(other) == nil
+		}, 5*time.Second, time.Millisecond)
+	}
+	close(stop)
+	<-stopped
+
+	require.NoError(t, m.Close())
+}
+
+// Close clears the subscriptions while the canceled ones remove themselves.
+func Test_mqttPubSub_CloseDuringStopSubscription(t *testing.T) {
+	msgCh := make(chan mqttMessage)
+	defer close(msgCh)
+	m := NewMQTTPubSub(logger.NewLogger("test")).(*mqttPubSub)
+	m.conn = newMockedMQTTClient(msgCh)
+	m.metadata = &mqttMetadata{}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	for i := range 50 {
+		require.NoError(t, m.Subscribe(ctx, pubsub.SubscribeRequest{Topic: fmt.Sprintf("topic-%d", i)},
+			func(context.Context, *pubsub.NewMessage) error { return nil }))
+	}
+
+	cancel()
+	require.NoError(t, m.Close())
+	assert.Empty(t, m.topics)
+}

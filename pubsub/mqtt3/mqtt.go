@@ -41,12 +41,15 @@ const (
 
 // mqttPubSub type allows sending and receiving data to/from MQTT broker.
 type mqttPubSub struct {
-	conn            mqtt.Client
-	metadata        *mqttMetadata
-	logger          logger.Logger
-	topics          map[string]mqttPubSubSubscription
+	conn     mqtt.Client
+	metadata *mqttMetadata
+	logger   logger.Logger
+	topics   map[string]mqttPubSubSubscription
+	// topicsLock guards the topics map. Hold it only to access the map: Close
+	// holds subscribingLock while it waits for the goroutines that delete
+	// their topic, so they cannot use subscribingLock.
+	topicsLock      sync.RWMutex
 	subscribingLock sync.RWMutex
-	deletionLock    sync.RWMutex
 	reconnectCh     chan struct{}
 	closeCh         chan struct{}
 	closed          atomic.Bool
@@ -63,6 +66,7 @@ type mqttPubSubSubscription struct {
 func NewMQTTPubSub(logger logger.Logger) pubsub.PubSub {
 	return &mqttPubSub{
 		logger:      logger,
+		topics:      make(map[string]mqttPubSubSubscription),
 		reconnectCh: make(chan struct{}),
 		closeCh:     make(chan struct{}),
 	}
@@ -80,7 +84,6 @@ func (m *mqttPubSub) Init(ctx context.Context, metadata pubsub.Metadata) error {
 	if err != nil {
 		return fmt.Errorf("failed to establish connection to broker: %w", err)
 	}
-	m.topics = make(map[string]mqttPubSubSubscription)
 
 	m.logger.Debug("mqtt message bus initialization complete")
 
@@ -161,7 +164,7 @@ func (m *mqttPubSub) Subscribe(ctx context.Context, req pubsub.SubscribeRequest,
 	}
 	if err != nil {
 		// Return an error
-		delete(m.topics, topic)
+		m.deleteTopic(topic)
 		return fmt.Errorf("mqtt error from subscribe: %v", err)
 	}
 
@@ -181,9 +184,7 @@ func (m *mqttPubSub) Subscribe(ctx context.Context, req pubsub.SubscribeRequest,
 		}
 
 		// Delete the topic from the map first, which stops routing messages to handlers
-		m.deletionLock.Lock()
-		delete(m.topics, topic)
-		m.deletionLock.Unlock()
+		m.deleteTopic(topic)
 
 		// We will call Unsubscribe only if cleanSession is true or if "unsubscribeOnClose" in the request metadata is true
 		// Otherwise, calling this will make the broker lose the position of our subscription, which is not what we want if we are going to reconnect later
@@ -237,8 +238,8 @@ func (m *mqttPubSub) onMessage(ctx context.Context) func(client mqtt.Client, mqt
 
 // Returns the handler for a message sent to a given topic, supporting wildcards and other special syntaxes.
 func (m *mqttPubSub) handlerForTopic(topic string) pubsub.Handler {
-	m.subscribingLock.RLock()
-	defer m.subscribingLock.RUnlock()
+	m.topicsLock.RLock()
+	defer m.topicsLock.RUnlock()
 
 	// First, try to see if we have a handler for the exact topic (no wildcards etc)
 	topicHandler, ok := m.topics[topic]
@@ -325,15 +326,17 @@ func (m *mqttPubSub) createClientOptions(uri *url.URL, clientID string) *mqtt.Cl
 		m.subscribingLock.RLock()
 		defer m.subscribingLock.RUnlock()
 
-		// If there's nothing to subscribe to, just return
-		if len(m.topics) == 0 {
-			return
-		}
-
 		// Create the list of topics to subscribe to
+		m.topicsLock.RLock()
 		subscribeTopics := make(map[string]byte, len(m.topics))
 		for k := range m.topics {
 			subscribeTopics[k] = m.metadata.Qos
+		}
+		m.topicsLock.RUnlock()
+
+		// If there's nothing to subscribe to, just return
+		if len(subscribeTopics) == 0 {
+			return
 		}
 
 		// Note that this is a bit unusual for a pubsub component as we're using a background context for the handler.
@@ -401,8 +404,10 @@ func (m *mqttPubSub) Close() error {
 
 	m.logger.Debug("Closing component")
 
-	// Clear all topics from the map as a first thing, before stopping all subscriptions (we have the lock anyways)
+	// Clear all topics from the map as a first thing, before stopping all subscriptions
+	m.topicsLock.Lock()
 	clear(m.topics)
+	m.topicsLock.Unlock()
 
 	if m.closed.CompareAndSwap(false, true) {
 		close(m.closeCh)
@@ -445,7 +450,16 @@ func (m *mqttPubSub) addTopic(origTopicName string, handler pubsub.Handler) {
 		}
 	}
 
+	m.topicsLock.Lock()
+	defer m.topicsLock.Unlock()
 	m.topics[origTopicName] = obj
+}
+
+// Removes a topic from the list of subscriptions.
+func (m *mqttPubSub) deleteTopic(topicName string) {
+	m.topicsLock.Lock()
+	defer m.topicsLock.Unlock()
+	delete(m.topics, topicName)
 }
 
 // Returns a regular expression string that matches the topic, with support for wildcards.
