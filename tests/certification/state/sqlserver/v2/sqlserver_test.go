@@ -556,6 +556,10 @@ func TestSqlServer(t *testing.T) {
 
 	t.Run("SQL Server certification using Azure SQL", func(t *testing.T) {
 		flow.New(t, "SQL Server certification using Azure SQL").
+			// The database pauses when idle, and the first login only starts to resume it.
+			// Resuming takes longer than the sidecar waits for the component to init.
+			Step("wait for the Azure SQL database to resume",
+				retry.Do(5*time.Second, 24, initDatabase(os.Getenv("AzureSqlServerConnectionString"), "stablecertification_v2"))).
 			// Run the Dapr sidecar with the SQL Server component.
 			Step(sidecar.Run(sidecarNamePrefix+"azure",
 				append(componentRuntimeOptions(),
@@ -578,6 +582,28 @@ func TestSqlServer(t *testing.T) {
 			Step("run TTL test", ttlTest(os.Getenv("AzureSqlServerConnectionString")+"database=stablecertification_v2;")).
 			Run()
 	})
+}
+
+// initDatabase inits the component directly, with more time than the sidecar gives it.
+func initDatabase(connString, databaseName string) flow.Runnable {
+	return func(ctx flow.Context) error {
+		store := state_sqlserver.New(logger.NewLogger("dapr.components")).(*state_sqlserver.SQLServer)
+		defer store.Close()
+
+		initCtx, cancel := context.WithTimeout(ctx, time.Minute)
+		defer cancel()
+		return store.Init(initCtx, state.Metadata{Base: metadata.Base{
+			Name: stateStoreName,
+			Properties: map[string]string{
+				"connectionString": connString,
+				"databaseName":     databaseName,
+				"tableName":        "dapr_certification_test",
+				"schema":           "proto",
+				"keyType":          "string",
+				"keyLength":        "120",
+			},
+		}})
+	}
 }
 
 func componentRuntimeOptions() []embedded.Option {
