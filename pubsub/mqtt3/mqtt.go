@@ -46,7 +46,6 @@ type mqttPubSub struct {
 	logger          logger.Logger
 	topics          map[string]mqttPubSubSubscription
 	subscribingLock sync.RWMutex
-	deletionLock    sync.RWMutex
 	reconnectCh     chan struct{}
 	closeCh         chan struct{}
 	closed          atomic.Bool
@@ -76,12 +75,13 @@ func (m *mqttPubSub) Init(ctx context.Context, metadata pubsub.Metadata) error {
 	}
 	m.metadata = mqttMeta
 
+	// Create the map before the connection, because the OnConnect handler reads it
+	m.topics = make(map[string]mqttPubSubSubscription)
+
 	err = m.connect(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to establish connection to broker: %w", err)
 	}
-	m.topics = make(map[string]mqttPubSubSubscription)
-
 	m.logger.Debug("mqtt message bus initialization complete")
 
 	return nil
@@ -144,6 +144,12 @@ func (m *mqttPubSub) Subscribe(ctx context.Context, req pubsub.SubscribeRequest,
 
 	m.subscribingLock.Lock()
 	defer m.subscribingLock.Unlock()
+
+	// Check again with the lock: Close could have run while we waited for it
+	if m.closed.Load() {
+		return errors.New("component is closed")
+	}
+
 	// Add the topic then start the subscription
 	m.addTopic(topic, handler)
 
@@ -181,9 +187,14 @@ func (m *mqttPubSub) Subscribe(ctx context.Context, req pubsub.SubscribeRequest,
 		}
 
 		// Delete the topic from the map first, which stops routing messages to handlers
-		m.deletionLock.Lock()
+		m.subscribingLock.Lock()
+		if m.closed.Load() {
+			// Close has removed all the topics and closes the connection
+			m.subscribingLock.Unlock()
+			return
+		}
 		delete(m.topics, topic)
-		m.deletionLock.Unlock()
+		m.subscribingLock.Unlock()
 
 		// We will call Unsubscribe only if cleanSession is true or if "unsubscribeOnClose" in the request metadata is true
 		// Otherwise, calling this will make the broker lose the position of our subscription, which is not what we want if we are going to reconnect later
@@ -197,6 +208,9 @@ func (m *mqttPubSub) Subscribe(ctx context.Context, req pubsub.SubscribeRequest,
 		case <-unsubscribeToken.Done():
 			// Subscription went through (sucecessfully or not)
 			unsubscribeErr = token.Error()
+		case <-m.closeCh:
+			// Close is waiting for this goroutine, so do not wait for the answer of the broker
+			return
 		case <-time.After(defaultWait):
 			unsubscribeErr = fmt.Errorf("timeout while unsubscribing from topic %s", topic)
 		}
@@ -396,22 +410,23 @@ func (m *mqttPubSub) createClientOptions(uri *url.URL, clientID string) *mqtt.Cl
 
 // Close the connection. Blocks until all subscriptions are closed.
 func (m *mqttPubSub) Close() error {
-	m.subscribingLock.Lock()
-	defer m.subscribingLock.Unlock()
-
 	m.logger.Debug("Closing component")
 
-	// Clear all topics from the map as a first thing, before stopping all subscriptions (we have the lock anyways)
+	// Clear all topics from the map as a first thing, before stopping all subscriptions
+	m.subscribingLock.Lock()
 	clear(m.topics)
-
 	if m.closed.CompareAndSwap(false, true) {
 		close(m.closeCh)
 	}
+	// Release the lock before waiting: the goroutines of the subscriptions need it to stop
+	m.subscribingLock.Unlock()
+
+	// Wait for the subscriptions before the disconnection. An Unsubscribe call that
+	// is in progress blocks for up to 30 seconds if the connection closes first.
+	m.wg.Wait()
 
 	// Disconnect
 	m.conn.Disconnect(100)
-
-	m.wg.Wait()
 
 	return nil
 }
