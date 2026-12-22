@@ -88,6 +88,11 @@ type Kafka struct {
 	committedOffsetFetcher func(producer sarama.SyncProducer, group, topic string, partition int32) (int64, error)
 
 	subscribeTopics TopicHandlerConfig
+	// topicOwners maps each topic in subscribeTopics to the ID of the
+	// Subscribe call that registered it last. Only that call removes the topic
+	// when its context ends. Both fields are guarded by subscribeLock.
+	topicOwners     map[string]uint64
+	lastSubscribeID uint64
 	subscribeLock   sync.Mutex
 	consumerCancel  context.CancelFunc
 	consumerWG      sync.WaitGroup

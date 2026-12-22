@@ -17,6 +17,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"sync/atomic"
 	"testing"
@@ -841,4 +842,132 @@ func Test_Subscribe(t *testing.T) {
 		}, time.Second, time.Millisecond)
 		assert.Equal(t, int64(199), consumeCalled.Load())
 	})
+}
+
+func Test_SubscribeSameTopicAgain(t *testing.T) {
+	// setup returns a component whose mock consumer group reports the topics
+	// that each running Consume call reads. The handler of each subscription
+	// writes its own name to handled.
+	setup := func() (k *Kafka, consuming func() []string, handler func(string) SubscriptionHandlerConfig, handled *atomic.Value) {
+		var current atomic.Pointer[[]string]
+		cg := mocks.NewConsumerGroup().WithConsumeFn(func(ctx context.Context, topics []string, _ sarama.ConsumerGroupHandler) error {
+			current.Store(&topics)
+			<-ctx.Done()
+			current.Store(nil)
+			return nil
+		})
+		k = &Kafka{
+			logger:               logger.NewLogger("test"),
+			mockConsumerGroup:    cg,
+			closeCh:              make(chan struct{}),
+			subscribeTopics:      make(TopicHandlerConfig),
+			consumeRetryInterval: time.Millisecond,
+		}
+		consuming = func() []string {
+			if topics := current.Load(); topics != nil {
+				return *topics
+			}
+			return nil
+		}
+		handled = &atomic.Value{}
+		handler = func(name string) SubscriptionHandlerConfig {
+			return SubscriptionHandlerConfig{Handler: func(context.Context, *NewEvent) error {
+				handled.Store(name)
+				return nil
+			}}
+		}
+		return k, consuming, handler, handled
+	}
+
+	// The caller of Subscribe cannot see when the teardown of a cancelled
+	// subscription is complete, so it can subscribe to the same topic again
+	// before that. To get this order every time, the tests subscribe again
+	// first and cancel the old subscription after that.
+
+	t.Run("teardown of a replaced subscription keeps the new one", func(t *testing.T) {
+		k, consuming, handler, handled := setup()
+
+		ctx1, cancel1 := context.WithCancel(t.Context())
+		k.Subscribe(ctx1, handler("old"), "abc")
+		ctx2, cancel2 := context.WithCancel(t.Context())
+		k.Subscribe(ctx2, handler("new"), "abc")
+
+		cancel1()
+		assert.Never(t, func() bool {
+			_, err := lockedTopicHandlerConfig(k, "abc")
+			return err != nil
+		}, 300*time.Millisecond, time.Millisecond, "the old teardown removed the topic of the new subscription")
+		assert.Eventually(t, func() bool {
+			return assert.ObjectsAreEqual([]string{"abc"}, consuming())
+		}, time.Second, time.Millisecond)
+
+		cfg, err := lockedTopicHandlerConfig(k, "abc")
+		require.NoError(t, err)
+		require.NoError(t, cfg.Handler(t.Context(), nil))
+		assert.Equal(t, "new", handled.Load())
+
+		// The new subscription still controls the topic.
+		cancel2()
+		k.wg.Wait()
+		assert.Empty(t, k.subscribeTopics)
+		assert.Nil(t, consuming())
+	})
+
+	t.Run("teardown removes only the topics that were not replaced", func(t *testing.T) {
+		k, consuming, handler, _ := setup()
+
+		ctx1, cancel1 := context.WithCancel(t.Context())
+		k.Subscribe(ctx1, handler("old"), "abc", "def")
+		ctx2, cancel2 := context.WithCancel(t.Context())
+		k.Subscribe(ctx2, handler("new"), "abc")
+
+		cancel1()
+		assert.Eventually(t, func() bool {
+			return assert.ObjectsAreEqual([]string{"abc"}, consuming())
+		}, time.Second, time.Millisecond)
+
+		cancel2()
+		k.wg.Wait()
+		assert.Empty(t, k.subscribeTopics)
+	})
+
+	t.Run("cancel and subscribe again keeps all topics", func(t *testing.T) {
+		k, consuming, handler, _ := setup()
+		topics := []string{"abc", "def", "ghi"}
+
+		ctx, cancel := context.WithCancel(t.Context())
+		for _, topic := range topics {
+			k.Subscribe(ctx, handler("sub"), topic)
+		}
+
+		// The same order that the runtime uses to restart its subscriptions.
+		cancel()
+		ctx, cancel = context.WithCancel(t.Context())
+		for _, topic := range topics {
+			k.Subscribe(ctx, handler("sub"), topic)
+		}
+		assert.Never(t, func() bool {
+			for _, topic := range topics {
+				if _, err := lockedTopicHandlerConfig(k, topic); err != nil {
+					return true
+				}
+			}
+			return false
+		}, 300*time.Millisecond, time.Millisecond, "the old teardown removed a topic of the new subscriptions")
+		assert.Eventually(t, func() bool {
+			got := slices.Clone(consuming())
+			slices.Sort(got)
+			return slices.Equal(topics, got)
+		}, time.Second, time.Millisecond)
+
+		cancel()
+		k.wg.Wait()
+		assert.Empty(t, k.subscribeTopics)
+	})
+}
+
+func lockedTopicHandlerConfig(k *Kafka, topic string) (SubscriptionHandlerConfig, error) {
+	k.subscribeLock.Lock()
+	defer k.subscribeLock.Unlock()
+	return k.GetTopicHandlerConfig(topic)
 }

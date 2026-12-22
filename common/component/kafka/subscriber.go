@@ -26,8 +26,14 @@ import (
 func (k *Kafka) Subscribe(ctx context.Context, handlerConfig SubscriptionHandlerConfig, topics ...string) {
 	k.subscribeLock.Lock()
 	defer k.subscribeLock.Unlock()
+	k.lastSubscribeID++
+	id := k.lastSubscribeID
+	if k.topicOwners == nil {
+		k.topicOwners = make(map[string]uint64, len(topics))
+	}
 	for _, topic := range topics {
 		k.subscribeTopics[topic] = handlerConfig
+		k.topicOwners[topic] = id
 	}
 
 	k.logger.Debugf("Subscribing to topic: %v", topics)
@@ -52,6 +58,22 @@ func (k *Kafka) Subscribe(ctx context.Context, handlerConfig SubscriptionHandler
 		k.subscribeLock.Lock()
 		defer k.subscribeLock.Unlock()
 
+		// This teardown is asynchronous: the caller that cancels ctx cannot
+		// wait for it, and can subscribe to the same topic again before this
+		// goroutine gets the lock. Such a topic belongs to the newer
+		// subscription. Removing it here would stop consumption with no error
+		// and nothing to start it again.
+		owned := make([]string, 0, len(topics))
+		for _, topic := range topics {
+			if k.topicOwners[topic] == id {
+				owned = append(owned, topic)
+			}
+		}
+		if len(owned) == 0 {
+			k.logger.Debugf("Not unsubscribing from topics %v: a newer subscription uses them", topics)
+			return
+		}
+
 		// On graceful shutdown, pause fetching from the broker before tearing
 		// down the consumer group. Pausing here stops Sarama from issuing
 		// further FetchRequests while the consume goroutine winds down,
@@ -62,10 +84,11 @@ func (k *Kafka) Subscribe(ctx context.Context, handlerConfig SubscriptionHandler
 			cg.PauseAll()
 		}
 
-		k.logger.Debugf("Unsubscribing to topic: %v", topics)
+		k.logger.Debugf("Unsubscribing to topic: %v", owned)
 
-		for _, topic := range topics {
+		for _, topic := range owned {
 			delete(k.subscribeTopics, topic)
+			delete(k.topicOwners, topic)
 		}
 
 		k.reloadConsumerGroup()
