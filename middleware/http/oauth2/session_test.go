@@ -150,9 +150,6 @@ func TestSessionExpires(t *testing.T) {
 		time.Sleep(2 * time.Minute)
 		synctest.Wait()
 		require.Empty(t, store.sessions)
-
-		// Let the timer of the store finish before the test ends.
-		time.Sleep(time.Hour)
 	})
 }
 
