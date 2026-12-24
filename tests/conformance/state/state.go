@@ -1320,6 +1320,12 @@ func ConformanceTests(t *testing.T, props map[string]string, statestore state.St
 			require.NoError(t, err)
 			assertEquals(t, "⏱️", res)
 
+			ttlTimeout := 3 * time.Second
+			if config.ComponentName == "azure.cosmosdb" {
+				// Cosmos DB can remove an expired item more than 1 second late.
+				ttlTimeout = 10 * time.Second
+			}
+
 			// Wait for the object to expire and request again
 			assert.EventuallyWithT(t, func(c *assert.CollectT) {
 				res, err := statestore.Get(t.Context(), &state.GetRequest{
@@ -1327,7 +1333,7 @@ func ConformanceTests(t *testing.T, props map[string]string, statestore state.St
 				})
 				require.NoError(c, err)
 				assert.Nil(c, res.Data)
-			}, time.Second*10, 200*time.Millisecond, "expected object to have been deleted in time")
+			}, ttlTimeout, 200*time.Millisecond, "expected object to have been deleted in time")
 		})
 	} else {
 		t.Run("ttl feature not present", func(t *testing.T) {
