@@ -25,7 +25,7 @@ import (
 // Linux, 49152 and up on macOS), and no Docker Compose file of the
 // certification tests publishes a port in it.
 const (
-	reservedPortMin = 10000
+	reservedPortMin = 12000
 	reservedPortMax = 14999
 )
 
