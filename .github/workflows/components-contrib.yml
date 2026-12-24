@@ -102,15 +102,17 @@ jobs:
         with:
           go-version-file: 'go.mod'
           cache: 'false'
-      - name: Cache Go modules (Linux)
-        uses: actions/cache@v6
+      # Reads the cache of the build job and saves none: the caches of this
+      # repository are near the size limit of GitHub.
+      - name: Restore the Go modules of the build job
+        uses: actions/cache/restore@v6
         with:
           path: |
             ~/.cache/go-build
             ~/go/pkg/mod
-          key: linux-amd64-race-go-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('**/go.sum') }}
+          key: linux-amd64-go-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('**/go.sum') }}
           restore-keys: |
-            linux-amd64-race-go-${{ steps.setup-go.outputs.go-version }}-
+            linux-amd64-go-${{ steps.setup-go.outputs.go-version }}-
       # The race detector needs cgo.
       - name: Run make test with the race detector
         env:
